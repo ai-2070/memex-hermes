@@ -1,0 +1,189 @@
+"""End-to-end tests for the MemEX Hermes memory provider.
+
+Loads *this repo's* plugin files the same way Hermes loads a user-installed
+provider (synthetic package + preloaded submodules), against a throwaway
+``HERMES_HOME``. Skips automatically when the Hermes Agent package or
+``memex-python`` isn't importable.
+
+Run::
+
+    HERMES_AGENT_PATH=/path/to/hermes-agent pytest -q
+"""
+
+from __future__ import annotations
+
+import importlib.machinery
+import importlib.util
+import json
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _locate_hermes() -> bool:
+    """Make the Hermes Agent package importable, if we can find it."""
+    try:
+        import agent.memory_provider  # noqa: F401
+        return True
+    except Exception:
+        pass
+
+    candidates = []
+    env = os.environ.get("HERMES_AGENT_PATH")
+    if env:
+        candidates.append(Path(env))
+    candidates += [
+        REPO_ROOT.parent / "memex-python" / "hermes-agent",
+        REPO_ROOT.parent / "hermes-agent",
+        REPO_ROOT.parent / "hermes",
+    ]
+    for c in candidates:
+        if c and (c / "agent" / "memory_provider.py").exists():
+            sys.path.insert(0, str(c))
+            try:
+                import agent.memory_provider  # noqa: F401
+                return True
+            except Exception:
+                continue
+    return False
+
+
+_HERMES_OK = _locate_hermes()
+try:
+    import memex  # noqa: F401
+    _MEMEX_OK = True
+except Exception:
+    _MEMEX_OK = False
+
+pytestmark = pytest.mark.skipif(
+    not (_HERMES_OK and _MEMEX_OK),
+    reason="requires Hermes Agent (set HERMES_AGENT_PATH) and memex-python",
+)
+
+
+def _load_repo_provider():
+    """Load the provider from this repo's files as a user-style plugin package."""
+    ns = "_memex_hermes_test"
+    pkg = f"{ns}.memex"
+
+    if ns not in sys.modules:
+        spec = importlib.machinery.ModuleSpec(ns, None, is_package=True)
+        spec.submodule_search_locations = []  # type: ignore[attr-defined]
+        sys.modules[ns] = importlib.util.module_from_spec(spec)
+
+    pkg_spec = importlib.util.spec_from_file_location(
+        pkg, str(REPO_ROOT / "__init__.py"),
+        submodule_search_locations=[str(REPO_ROOT)],
+    )
+    assert pkg_spec and pkg_spec.loader
+    mod = importlib.util.module_from_spec(pkg_spec)
+    sys.modules[pkg] = mod
+
+    # Preload submodules so the package's relative imports resolve.
+    for sub in ("store", "cli"):
+        sub_spec = importlib.util.spec_from_file_location(f"{pkg}.{sub}", str(REPO_ROOT / f"{sub}.py"))
+        assert sub_spec and sub_spec.loader
+        sub_mod = importlib.util.module_from_spec(sub_spec)
+        sys.modules[f"{pkg}.{sub}"] = sub_mod
+        sub_spec.loader.exec_module(sub_mod)
+
+    pkg_spec.loader.exec_module(mod)
+
+    captured = {}
+
+    class _Ctx:
+        def register_memory_provider(self, provider):
+            captured["provider"] = provider
+
+    mod.register(_Ctx())
+    return captured["provider"]
+
+
+@pytest.fixture()
+def provider(tmp_path, monkeypatch):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    prov = _load_repo_provider()
+    assert prov is not None and prov.name == "memex"
+    assert prov.is_available() is True
+    prov.initialize(session_id="t1", hermes_home=str(tmp_path), platform="cli")
+    yield prov
+    prov.shutdown()
+
+
+def _call(prov, tool, **args):
+    return json.loads(prov.handle_tool_call(tool, args))
+
+
+def test_tools_exposed(provider):
+    names = {t["name"] for t in provider.get_tool_schemas()}
+    assert names == {"recall", "belief"}
+
+
+def test_remember_and_recall(provider):
+    out = _call(provider, "belief", action="remember", content="coffee was 190F",
+                kind="observation", scope="case:x", authority=0.95, importance=0.7)
+    assert out["status"] == "remembered"
+    res = _call(provider, "recall", query="coffee", limit=5)
+    assert res["count"] >= 1
+    assert any("coffee" in r["content"] for r in res["results"])
+
+
+def test_provenance_why(provider):
+    obs = _call(provider, "belief", action="remember", content="700 prior complaints",
+                kind="observation", scope="case:x", authority=0.9)["belief"]
+    hyp = _call(provider, "belief", action="remember", content="not frivolous",
+                kind="hypothesis", scope="case:x", authority=0.55, parents=[obs["id"]])["belief"]
+    why = _call(provider, "belief", action="why", id=hyp["id"])
+    assert any(s["id"] == obs["id"] for s in why["supported_by"])
+
+
+def test_contradiction_surfaced(provider):
+    a = _call(provider, "belief", action="remember", content="claim is true",
+              scope="c", kind="assertion", authority=0.6)["belief"]
+    b = _call(provider, "belief", action="remember", content="claim is false",
+              scope="c", kind="assertion", authority=0.5)["belief"]
+    _call(provider, "belief", action="contradict", id_a=a["id"], id_b=b["id"], rationale="opposite")
+    res = _call(provider, "recall", scope="c", contradictions="surface", limit=10)
+    assert any(r.get("contradicted_by") for r in res["results"])
+
+
+def test_supersede_lowers_loser_authority(provider):
+    old = _call(provider, "belief", action="remember", content="old value",
+                scope="s", kind="assertion", authority=0.6)["belief"]
+    new = _call(provider, "belief", action="remember", content="corrected value",
+                scope="s", kind="assertion", authority=0.8)["belief"]
+    out = _call(provider, "belief", action="supersede", winner_id=new["id"],
+                loser_id=old["id"], reason="correction")
+    assert out["loser_authority"] is not None and out["loser_authority"] < 0.6
+
+
+def test_cascade_forget(provider):
+    root = _call(provider, "belief", action="remember", content="root",
+                 scope="f", authority=0.7)["belief"]
+    child = _call(provider, "belief", action="remember", content="child",
+                  scope="f", authority=0.7, parents=[root["id"]])["belief"]
+    out = _call(provider, "belief", action="forget", id=root["id"], cascade=True)
+    assert root["id"] in out["retracted"] and child["id"] in out["retracted"]
+
+
+def test_persistence_round_trip(provider, tmp_path):
+    _call(provider, "belief", action="remember", content="durable fact",
+          scope="p", authority=0.8)
+    total = _call(provider, "belief", action="stats")["items"]["total"]
+    provider.shutdown()
+
+    reloaded = _load_repo_provider()
+    reloaded.initialize(session_id="t2", hermes_home=str(tmp_path), platform="cli")
+    again = json.loads(reloaded.handle_tool_call("belief", {"action": "stats"}))
+    assert again["items"]["total"] == total
+    reloaded.shutdown()
+
+
+def test_memory_write_mirror(provider):
+    provider.on_memory_write("add", "user", "Prefers Python")
+    res = _call(provider, "recall", query="Python", limit=5)
+    assert any("Python" in r["content"] for r in res["results"])

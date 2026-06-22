@@ -1,0 +1,8 @@
+name: memex
+version: 0.1.0
+description: "MemEX — local epistemic belief graph: authority/conviction/importance scoring, contradictions-as-data, provenance trees, and supersession without deletion."
+pip_dependencies:
+  - "memex-python>=0.13"
+requires_env: []
+hooks:
+  - on_memory_write
