@@ -166,22 +166,6 @@ Use for restatements, corrections, updated guidance, overrules. The loser's auth
 
 *Illustrative scenarios — the point is the tool usage, not the facts. `<...-id>` is the `id` returned by an earlier `remember`.*
 
-### Personal assistant (preference → a planned trip)
-
-A preference is a durable belief; *planning the trip is a task you carry out with your normal tools*. What MemEX adds is recording the plan's **outcome** with `parents` back to the preference that drove it — so the decision stays explainable later.
-
-```jsonc
-// Reusing the holiday preference stored in the profile (<holiday-pref-id> —
-// "Prefers hiking holidays in the mountains"): once the trip is planned, record
-// the *decision*, linked to the preference that motivated it.
-{ "action": "remember", "content": "Booked a 1-week Dolomites hiking trip for July",
-  "kind": "derivation", "scope": "user:laz/trips", "source_kind": "agent_inferred",
-  "parents": ["<holiday-pref-id>"], "authority": 0.8, "importance": 0.7 }
-// { "action": "why", "id": "<trip-id>" } → the trip traces back to the preference.
-```
-
-> The planning *work* (searching, comparing, booking) belongs to your task system; MemEX stores the durable preference and the resulting decision with provenance, not the to-do steps.
-
 ### Legal research (famous civil cases)
 
 **1 — Precedent + derived proposition (provenance).** Store a binding precedent as a durable, high-authority belief; link the proposition you build on it via `parents` so `why` can justify the memo.
