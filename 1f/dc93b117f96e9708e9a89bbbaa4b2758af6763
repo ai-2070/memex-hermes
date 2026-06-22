@@ -1,0 +1,27 @@
+.gitignore
+  s_f6782c0ce8f2b4::t_93e986ded23a95 1-14
+tests/test_provider.py
+  s_f6782c0ce8f2b4::t_1eacb12449a673 1-189
+README.md
+  s_f6782c0ce8f2b4::t_15e49509519d85 1-144
+pytest.ini
+  s_f6782c0ce8f2b4::t_e2323c99eda4cd 1-5
+after-install.md
+  s_f6782c0ce8f2b4::t_429c0eb1f08be4 1-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.9",
+  "base_commit_sha": "1fdc93b117f96e9708e9a89bbbaa4b2758af6763",
+  "prompts": {},
+  "sessions": {
+    "s_f6782c0ce8f2b4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0140e172-5614-4602-a22b-a47579403867",
+        "model": "claude-opus-4-8"
+      },
+      "human_author": "LZL0 <12474488+LZL0@users.noreply.github.com>"
+    }
+  }
+}
