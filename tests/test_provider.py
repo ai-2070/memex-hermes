@@ -197,3 +197,58 @@ def test_memory_write_mirror(provider):
     provider.on_memory_write("add", "user", "Prefers Python")
     res = _call(provider, "recall", query="Python", limit=5)
     assert any("Python" in r["content"] for r in res["results"])
+
+
+# --- Background maintenance sweep (deterministic, read-only) ---------------
+
+def test_maintenance_sweep_surfaces_signals(provider):
+    # Stale: parents point at an id that doesn't exist.
+    _call(provider, "belief", action="remember", content="orphan derivation",
+          kind="derivation", scope="m", authority=0.7, parents=["ghost-id-xyz"])
+    # Contradiction: two beliefs marked as conflicting.
+    a = _call(provider, "belief", action="remember", content="ship on Friday",
+              kind="assertion", scope="m", authority=0.6)["belief"]
+    b = _call(provider, "belief", action="remember", content="do not ship on Friday",
+              kind="assertion", scope="m", authority=0.6)["belief"]
+    _call(provider, "belief", action="contradict", id_a=a["id"], id_b=b["id"])
+    # Attention: low authority, high importance -> high importance*(1-authority).
+    _call(provider, "belief", action="remember", content="rumor: vendor will restate revenue",
+          kind="hypothesis", scope="m", authority=0.2, importance=0.9)
+
+    provider.queue_prefetch("anything")          # off-hot-path sweep
+    block = provider._maintenance_block()
+    assert "Memory maintenance (MemEX)" in block
+    assert "stale" in block and "ghost-id-xyz" in block
+    assert "unresolved contradiction" in block
+    assert "verify" in block and "restate revenue" in block
+
+    # The block also rides along in prefetch output.
+    assert "Memory maintenance (MemEX)" in provider.prefetch("vendor")
+
+
+def test_maintenance_dirty_throttle(provider):
+    _call(provider, "belief", action="remember", content="seed", scope="m", authority=0.3, importance=0.9)
+    provider.queue_prefetch("x")
+    v1 = provider._report_version
+    r1 = provider._report
+    assert r1 is not None
+
+    provider.queue_prefetch("x")                 # no writes since -> must not recompute
+    assert provider._report_version == v1
+    assert provider._report is r1                # same object, not rebuilt
+
+    _call(provider, "belief", action="remember", content="new", scope="m", authority=0.3, importance=0.9)
+    provider.queue_prefetch("x")                 # graph changed -> recompute
+    assert provider._report_version > v1
+    assert provider._report is not r1
+
+
+def test_maintenance_gated_to_primary_context(tmp_path):
+    prov = _load_repo_provider()
+    prov.initialize(session_id="c1", hermes_home=str(tmp_path), platform="cron", agent_context="cron")
+    prov.handle_tool_call("belief", {"action": "remember", "content": "x",
+                                     "scope": "m", "authority": 0.2, "importance": 0.9})
+    prov.queue_prefetch("x")
+    assert prov._report is None                  # sweep skipped for non-primary context
+    assert prov._maintenance_block() == ""
+    prov.shutdown()

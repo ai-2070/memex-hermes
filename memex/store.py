@@ -45,6 +45,7 @@ class MemexBackend:
         self.default_scope = default_scope
         self.default_author = default_author
         self._decay = {"rate": decay_rate, "interval": decay_interval, "type": decay_type}
+        self._writes = 0  # monotonic mutation counter — a dirty signal for the sweep
         self._store = self._load()
 
     # -- persistence ---------------------------------------------------------
@@ -68,6 +69,11 @@ class MemexBackend:
         tmp = self.graph_path.with_suffix(".tmp")
         tmp.write_text(self._store.dumps(), encoding="utf-8")
         os.replace(tmp, self.graph_path)  # atomic on POSIX and Windows
+        self._writes += 1  # every committed mutation bumps the version
+
+    def version(self) -> int:
+        """Monotonic counter of committed mutations — lets the sweep skip clean graphs."""
+        return self._writes
 
     # -- writes --------------------------------------------------------------
 
@@ -218,6 +224,67 @@ class MemexBackend:
 
     def count(self) -> int:
         return len(self._store.mem.items)
+
+    # -- maintenance (read-only) --------------------------------------------
+
+    def health_report(
+        self,
+        *,
+        stale_limit: int = 5,
+        contradiction_limit: int = 5,
+        attention_limit: int = 5,
+        attention_min: float = 0.3,
+    ) -> Dict[str, Any]:
+        """Deterministic, read-only maintenance scan over the current graph.
+
+        Surfaces three signals the agent should act on, computed without an LLM
+        and without mutating any stored scores (time decay stays a query-time
+        concern, per MemEX's design):
+
+        - **stale**: beliefs whose ``parents`` were retracted (their support is gone)
+        - **contradictions**: unresolved, active CONTRADICTS pairs (both ends live)
+        - **attention**: the highest ``importance * (1 - authority)`` items —
+          low-trust-but-salient beliefs that are *worth verifying*
+        """
+        from memex import get_contradictions, get_stale_items
+
+        state = self._store.mem
+
+        stale = [
+            {
+                "id": s.item.id,
+                "content": _content_text(s.item),
+                "missing_parents": list(s.missing_parents),
+            }
+            for s in get_stale_items(state)[:stale_limit]
+        ]
+
+        contradictions = [
+            {
+                "a": {"id": c.a.id, "content": _content_text(c.a)},
+                "b": {"id": c.b.id, "content": _content_text(c.b)},
+            }
+            for c in get_contradictions(state)[:contradiction_limit]
+        ]
+
+        superseded = {
+            e.to for e in state.edges.values() if e.kind == "SUPERSEDES" and e.active
+        }
+        ranked = []
+        for item in state.items.values():
+            if item.id in superseded:
+                continue
+            priority = (item.importance or 0.0) * (1.0 - (item.authority or 0.0))
+            if priority >= attention_min:
+                ranked.append((priority, item))
+        ranked.sort(key=lambda pi: pi[0], reverse=True)
+        attention = []
+        for priority, item in ranked[:attention_limit]:
+            view = _item_view(item)
+            view["priority"] = round(priority, 4)
+            attention.append(view)
+
+        return {"stale": stale, "contradictions": contradictions, "attention": attention}
 
     # -- internals -----------------------------------------------------------
 

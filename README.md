@@ -62,7 +62,18 @@ plugins:
     default_author: agent:hermes                # author recorded for agent-created beliefs
     decay_interval: day                         # recall time-decay: hour | day | week
     prefetch: true                              # auto-recall relevant beliefs each turn
+    maintenance: true                           # background sweep surfaces stale/contradiction/attention signals
 ```
+
+### Background maintenance
+
+Between turns (off the hot path), the provider runs a **deterministic, read-only sweep** of the graph and injects a short `## Memory maintenance (MemEX)` block into the next turn's context when it finds anything actionable:
+
+- **stale** beliefs whose `parents` were retracted (support is gone),
+- **unresolved contradictions** (active `CONTRADICTS` pairs),
+- an **attention queue** of low-trust / high-importance beliefs worth verifying (`importance × (1 − authority)`).
+
+It never mutates stored scores (time decay stays a query-time concern) — it only surfaces signals for the agent to act on (`supersede`, `forget`, or verify). The sweep recomputes only when the graph changed since the last run, runs only in the user's primary interactive context, and is gated by the `maintenance` config flag.
 
 ---
 

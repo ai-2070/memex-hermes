@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 from typing import Any, Dict, List, Optional
 
 from agent.memory_provider import MemoryProvider
@@ -151,6 +152,16 @@ class MemexMemoryProvider(MemoryProvider):
         self._config = config or {}
         self._backend: Optional[MemexBackend] = None
         self._prefetch_enabled = str(self._config.get("prefetch", True)).lower() not in ("false", "0", "no")
+        self._maintenance_enabled = str(self._config.get("maintenance", True)).lower() not in ("false", "0", "no")
+        self._agent_context = "primary"
+        # Cached maintenance report, produced by the backgrounded queue_prefetch()
+        # and consumed by the hot-path prefetch(). The lock keeps the (report,
+        # version) pair consistent across the manager's worker thread and the
+        # foreground thread; we own no thread of our own (the MemoryManager
+        # serializes queue_prefetch/sync_turn on a single shared worker).
+        self._lock = threading.Lock()
+        self._report: Optional[Dict[str, Any]] = None
+        self._report_version = -1
 
     @property
     def name(self) -> str:
@@ -172,6 +183,7 @@ class MemexMemoryProvider(MemoryProvider):
             {"key": "default_scope", "description": "Default scope for new beliefs", "default": "user:hermes"},
             {"key": "default_author", "description": "Author recorded for agent-created beliefs", "default": "agent:hermes"},
             {"key": "decay_interval", "description": "Time-decay interval used by recall", "default": "day", "choices": ["hour", "day", "week"]},
+            {"key": "maintenance", "description": "Background maintenance sweep (stale/contradiction/attention) surfaced in context", "default": "true", "choices": ["true", "false"]},
         ]
 
     def save_config(self, values: Dict[str, Any], hermes_home: str) -> None:
@@ -207,6 +219,12 @@ class MemexMemoryProvider(MemoryProvider):
             decay_type=str(self._config.get("decay_type", "exponential")),
         )
         self._session_id = session_id
+        # "primary" | "subagent" | "cron" | "flush" — only sweep the user's
+        # interactive graph, not transient/automated contexts.
+        self._agent_context = str(kwargs.get("agent_context") or "primary")
+        with self._lock:
+            self._report = None
+            self._report_version = -1
         logger.debug("MemEX memory initialized at %s (%d beliefs)", graph_path, self._backend.count())
 
     def system_prompt_block(self) -> str:
@@ -234,25 +252,79 @@ class MemexMemoryProvider(MemoryProvider):
         )
 
     def prefetch(self, query: str, *, session_id: str = "") -> str:
-        if not (self._prefetch_enabled and self._backend) or not query:
+        # Hot path — must stay fast: a query-driven recall plus the *cached*
+        # maintenance block (computed off-thread in queue_prefetch). No scans here.
+        if not self._backend:
             return ""
-        try:
-            results = self._backend.recall(
-                query=query, decay=True, contradictions="surface", limit=5,
-            )
-            if not results:
-                return ""
-            lines = []
-            for r in results:
-                flag = " ⚠conflict" if r.get("contradicted_by") else ""
-                lines.append(
-                    f"- [{r['kind']} a={r['authority']:.2f} i={_fmt(r['importance'])}]"
-                    f" {r['content']}{flag}  ({r['id']})"
+        blocks: List[str] = []
+
+        if self._prefetch_enabled and query:
+            try:
+                results = self._backend.recall(
+                    query=query, decay=True, contradictions="surface", limit=5,
                 )
-            return "## Recalled beliefs (MemEX)\n" + "\n".join(lines)
+                if results:
+                    lines = []
+                    for r in results:
+                        flag = " ⚠conflict" if r.get("contradicted_by") else ""
+                        lines.append(
+                            f"- [{r['kind']} a={r['authority']:.2f} i={_fmt(r['importance'])}]"
+                            f" {r['content']}{flag}  ({r['id']})"
+                        )
+                    blocks.append("## Recalled beliefs (MemEX)\n" + "\n".join(lines))
+            except Exception as exc:
+                logger.debug("MemEX prefetch failed: %s", exc)
+
+        maintenance = self._maintenance_block()
+        if maintenance:
+            blocks.append(maintenance)
+
+        return "\n\n".join(blocks)
+
+    def queue_prefetch(self, query: str, *, session_id: str = "") -> None:
+        # Runs on the MemoryManager's shared background worker (off the hot path).
+        # Recompute the read-only maintenance report only when the graph changed
+        # since the last sweep (dirty check via the backend's mutation counter),
+        # and only for the user's primary interactive context.
+        if not (self._maintenance_enabled and self._backend) or self._agent_context != "primary":
+            return
+        try:
+            version = self._backend.version()
+            with self._lock:
+                if version == self._report_version and self._report is not None:
+                    return  # graph unchanged — nothing to recompute
+            report = self._backend.health_report()
+            with self._lock:
+                self._report = report
+                self._report_version = version
         except Exception as exc:
-            logger.debug("MemEX prefetch failed: %s", exc)
+            logger.debug("MemEX maintenance sweep failed: %s", exc)
+
+    def _maintenance_block(self) -> str:
+        if not (self._maintenance_enabled and self._agent_context == "primary"):
             return ""
+        with self._lock:
+            report = self._report
+        if not report:
+            return ""
+        lines: List[str] = []
+        for s in report.get("stale", [])[:3]:
+            miss = ", ".join(s["missing_parents"][:3])
+            lines.append(f"- ⚠ stale (parents gone: {miss}): {s['content']}  ({s['id']})")
+        for c in report.get("contradictions", [])[:3]:
+            lines.append(f"- ⚠ unresolved contradiction: \"{c['a']['content']}\" ⟷ \"{c['b']['content']}\"")
+        for a in report.get("attention", [])[:3]:
+            lines.append(
+                f"- 🔎 verify (a={a['authority']:.2f} i={_fmt(a['importance'])}): {a['content']}  ({a['id']})"
+            )
+        if not lines:
+            return ""
+        return (
+            "## Memory maintenance (MemEX)\n"
+            "Act on these: re-derive or forget stale beliefs, resolve contradictions "
+            "with `belief(action='supersede')`, and verify the flagged low-trust items.\n"
+            + "\n".join(lines)
+        )
 
     def sync_turn(self, user_content, assistant_content, *, session_id: str = "", messages=None) -> None:
         # Beliefs are recorded explicitly via the `belief` tool (and mirrored from
@@ -290,7 +362,12 @@ class MemexMemoryProvider(MemoryProvider):
             logger.debug("MemEX memory_write mirror failed: %s", exc)
 
     def shutdown(self) -> None:
+        # No thread of our own to join (the MemoryManager owns/serializes the
+        # background worker); just drop state. queue_prefetch guards on None.
         self._backend = None
+        with self._lock:
+            self._report = None
+            self._report_version = -1
 
     # -- tool handlers -------------------------------------------------------
 

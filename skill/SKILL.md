@@ -154,6 +154,16 @@ Use for restatements, corrections, updated guidance, overrules. The loser's auth
 - **Something changed/was corrected** → `remember` the new version (with `parents: [old-id]`), then `supersede` old with new. Never edit-over the old belief.
 - **Asked to justify a claim** → `why` on that belief and report the chain.
 
+## Reacting to the maintenance block
+
+Between turns, MemEX runs a cheap, read-only sweep and may inject a **`## Memory maintenance (MemEX)`** block into your context. It is a to-do list — act on it:
+
+- **⚠ stale** (a belief whose `parents` were retracted) → its support is gone. Re-derive it from current evidence, or `belief forget` it.
+- **⚠ unresolved contradiction** → resolve it with `belief supersede` (winner replaces loser) once you know which side holds, or leave it and surface the disagreement to the user.
+- **🔎 verify** (low-trust, high-importance) → these are *worth checking*. Confirm or refute, then update: raise `authority` via a fresh `remember`+`supersede`, or `forget` if false.
+
+The sweep never changes scores on its own — it only points; you decide.
+
 ## Pitfalls
 
 - **Don't overwrite — supersede.** Being corrected/restated is not the same as being wrong; the old belief is part of the record.
