@@ -88,9 +88,9 @@ It never mutates stored scores (time decay stays a query-time concern) — it on
 
 ```jsonc
 // Store a durable user fact with explicit scores
-{ "action": "remember", "content": "Prefers Python over TypeScript",
+{ "action": "remember", "content": "Vegetarian — no meat or fish",
   "kind": "trait", "scope": "user:laz/profile", "source_kind": "user_explicit",
-  "authority": 0.9, "conviction": 0.9, "importance": 0.6 }
+  "authority": 0.95, "conviction": 0.95, "importance": 0.85 }
 
 // Recall about a topic, seeing any disagreements
 { "query": "deploy process", "contradictions": "surface", "limit": 5 }

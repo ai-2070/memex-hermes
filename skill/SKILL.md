@@ -93,10 +93,18 @@ Retrieve beliefs ranked by a weighted blend of the scores. Returns each belief's
 Set the scores deliberately and add `parents` for anything derived.
 
 ```jsonc
-// A durable user fact stated by the user → high authority, persistent kind.
-{ "action": "remember", "content": "Prefers Python over TypeScript",
+// Durable user facts the user stated → trait, high authority. Same trust, but
+// importance differs by how much each will steer future answers — keep them
+// distinct, don't make every preference 0.6.
+{ "action": "remember", "content": "Vegetarian — no meat or fish",
   "kind": "trait", "scope": "user:laz/profile", "source_kind": "user_explicit",
-  "authority": 0.9, "conviction": 0.9, "importance": 0.6 }
+  "authority": 0.95, "conviction": 0.95, "importance": 0.85 }   // a hard constraint
+{ "action": "remember", "content": "Works as a structural engineer",
+  "kind": "trait", "scope": "user:laz/profile", "source_kind": "user_explicit",
+  "authority": 0.9, "importance": 0.6 }
+{ "action": "remember", "content": "Prefers hiking holidays in the mountains to beach resorts",
+  "kind": "trait", "scope": "user:laz/profile", "source_kind": "user_explicit",
+  "authority": 0.9, "importance": 0.35 }                          // nice-to-know
 
 // An unverified lead → low authority, high importance (worth checking).
 { "action": "remember", "content": "staging DB may be undersized for the new load",

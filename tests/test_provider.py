@@ -194,9 +194,9 @@ def test_persistence_round_trip(provider, tmp_path):
 
 
 def test_memory_write_mirror(provider):
-    provider.on_memory_write("add", "user", "Prefers Python")
-    res = _call(provider, "recall", query="Python", limit=5)
-    assert any("Python" in r["content"] for r in res["results"])
+    provider.on_memory_write("add", "user", "Vegetarian — no meat or fish")
+    res = _call(provider, "recall", query="vegetarian", limit=5)
+    assert any("Vegetarian" in r["content"] for r in res["results"])
 
 
 # --- Background maintenance sweep (deterministic, read-only) ---------------
