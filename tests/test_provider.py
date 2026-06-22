@@ -19,9 +19,19 @@ import os
 import sys
 from pathlib import Path
 
-import pytest
-
 REPO_ROOT = Path(__file__).resolve().parent.parent
+PLUGIN_DIR = REPO_ROOT / "memex"
+
+# The plugin package directory is named ``memex`` — same as the import name of the
+# memex-python *library*. When pytest runs from the repo root, the root is on
+# sys.path and ``memex/`` would shadow the library. Drop the repo root (and the
+# cwd "" entry) so ``import memex`` resolves to the installed library, mirroring
+# production where the plugin loads under a namespaced package and never as
+# top-level ``memex``.
+_ROOT_STR = str(REPO_ROOT)
+sys.path[:] = [p for p in sys.path if os.path.abspath(p or os.getcwd()) != _ROOT_STR]
+
+import pytest  # noqa: E402
 
 
 def _locate_hermes() -> bool:
@@ -76,8 +86,8 @@ def _load_repo_provider():
         sys.modules[ns] = importlib.util.module_from_spec(spec)
 
     pkg_spec = importlib.util.spec_from_file_location(
-        pkg, str(REPO_ROOT / "__init__.py"),
-        submodule_search_locations=[str(REPO_ROOT)],
+        pkg, str(PLUGIN_DIR / "__init__.py"),
+        submodule_search_locations=[str(PLUGIN_DIR)],
     )
     assert pkg_spec and pkg_spec.loader
     mod = importlib.util.module_from_spec(pkg_spec)
@@ -85,7 +95,7 @@ def _load_repo_provider():
 
     # Preload submodules so the package's relative imports resolve.
     for sub in ("store", "cli"):
-        sub_spec = importlib.util.spec_from_file_location(f"{pkg}.{sub}", str(REPO_ROOT / f"{sub}.py"))
+        sub_spec = importlib.util.spec_from_file_location(f"{pkg}.{sub}", str(PLUGIN_DIR / f"{sub}.py"))
         assert sub_spec and sub_spec.loader
         sub_mod = importlib.util.module_from_spec(sub_spec)
         sys.modules[f"{pkg}.{sub}"] = sub_mod

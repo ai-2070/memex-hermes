@@ -21,10 +21,10 @@ Flat memory stores text and answers *"what did I write about X?"*. That breaks d
 
 ## Install
 
-Requires Hermes Agent and `git`.
+Requires Hermes Agent and `git`. The plugin lives in this repo's [`memex/`](memex/) directory, so the install identifier includes that subdirectory:
 
 ```bash
-hermes plugins install ai-2070/memex-hermes
+hermes plugins install ai-2070/memex-hermes/memex
 hermes memory setup        # select "memex" (installs memex-python, sets the provider)
 ```
 
@@ -39,10 +39,11 @@ hermes config set memory.provider memex
 
 ### Manual install (no `hermes plugins`)
 
-Clone into your Hermes plugins directory and install the dependency:
+Copy the `memex/` plugin directory into your Hermes plugins directory and install the dependency:
 
 ```bash
-git clone https://github.com/ai-2070/memex-hermes "$HERMES_HOME/plugins/memex"
+git clone https://github.com/ai-2070/memex-hermes /tmp/memex-hermes
+cp -r /tmp/memex-hermes/memex "$HERMES_HOME/plugins/memex"
 pip install memex-python
 hermes config set memory.provider memex
 ```
@@ -92,6 +93,18 @@ A belief's `kind` is one of `observation · assertion · assumption · hypothesi
 
 ---
 
+## Skill (teaching the agent to use it well)
+
+The plugin gives the agent the *tools*; the **[`memex` skill](skill/SKILL.md)** teaches it the *discipline* — how to set the three scores deliberately, when to recall before answering, when to contradict vs. supersede, and how to attach provenance. It's gated to sessions where the memex tools exist (`requires_tools: [recall, belief]`), so it only loads when this provider is active.
+
+Install it alongside the plugin:
+
+```bash
+hermes skills install ai-2070/memex-hermes/skill
+```
+
+(or copy `skill/` into your Hermes skills directory). Highly recommended — without the usage guidance, models tend to default every score to ~0.7 and overwrite instead of supersede, which defeats the point of an epistemic store.
+
 ## CLI
 
 When `memex` is the active provider:
@@ -126,6 +139,22 @@ $HERMES_HOME/
 ```
 
 ---
+
+## Repository layout
+
+```
+memex-hermes/
+├── memex/                # the plugin (installed to $HERMES_HOME/plugins/memex/)
+│   ├── __init__.py       # MemexMemoryProvider + register()
+│   ├── store.py          # MemEX-backed storage/query backend
+│   ├── cli.py            # hermes memex stats|path|export
+│   ├── plugin.yaml       # metadata + memex-python dependency
+│   └── after-install.md  # shown after `hermes plugins install`
+├── skill/
+│   └── SKILL.md          # agent usage guide (the memex skill)
+├── tests/test_provider.py
+├── README.md  ·  LICENSE  ·  pytest.ini
+```
 
 ## Development
 
