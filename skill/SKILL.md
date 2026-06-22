@@ -154,6 +154,107 @@ Use for restatements, corrections, updated guidance, overrules. The loser's auth
 - **Something changed/was corrected** → `remember` the new version (with `parents: [old-id]`), then `supersede` old with new. Never edit-over the old belief.
 - **Asked to justify a claim** → `why` on that belief and report the chain.
 
+## Worked examples
+
+*Illustrative scenarios — the point is the tool usage, not the facts. `<...-id>` is the `id` returned by an earlier `remember`.*
+
+### Legal research (famous civil cases)
+
+**1 — Precedent + derived proposition (provenance).** Store a binding precedent as a durable, high-authority belief; link the proposition you build on it via `parents` so `why` can justify the memo.
+
+```jsonc
+{ "action": "remember",
+  "content": "Donoghue v. Stevenson [1932] AC 562 — manufacturer owes a duty of care to the ultimate consumer",
+  "kind": "policy", "scope": "doctrine:negligence/duty-of-care",
+  "source_kind": "imported", "authority": 0.95, "conviction": 0.95, "importance": 0.8 }
+
+{ "action": "remember",
+  "content": "client's contaminated-drink injury supports a duty-of-care claim against the bottler",
+  "kind": "derivation", "scope": "case:acme-bottling",
+  "source_kind": "agent_inferred", "parents": ["<donoghue-id>"],
+  "authority": 0.6, "conviction": 0.7, "importance": 0.85 }
+// Later: { "action": "why", "id": "<claim-id>" } → walks back to Donoghue.
+```
+
+**2 — Supersession without deletion (point-in-time law).** A later case overrules an earlier rule; the old rule must stay queryable for claims that arose while it controlled.
+
+```jsonc
+{ "action": "remember", "content": "Winterbottom v. Wright (1842) — no duty without privity of contract",
+  "kind": "policy", "scope": "doctrine:product-liability/privity",
+  "source_kind": "imported", "authority": 0.9, "importance": 0.4 }
+
+{ "action": "remember", "content": "MacPherson v. Buick (1916) — manufacturer liable in negligence absent privity",
+  "kind": "policy", "scope": "doctrine:product-liability/privity",
+  "source_kind": "imported", "parents": ["<winterbottom-id>"], "authority": 0.95, "importance": 0.85 }
+
+{ "action": "supersede", "winner_id": "<macpherson-id>", "loser_id": "<winterbottom-id>",
+  "reason": "privity requirement abolished for negligence" }
+// "current rule" → MacPherson; a 1900-claim query can still recall Winterbottom.
+```
+
+**3 — Preserved disagreement (majority vs dissent).** Don't flatten a split into one answer — store both and `contradict` so a memo surfaces the tension.
+
+```jsonc
+{ "action": "remember", "content": "Palsgraf majority (Cardozo): duty runs only to foreseeable plaintiffs (zone of danger)",
+  "kind": "assertion", "scope": "doctrine:negligence/proximate-cause",
+  "source_kind": "imported", "authority": 0.9, "conviction": 0.9, "importance": 0.7 }
+{ "action": "remember", "content": "Palsgraf dissent (Andrews): proximate cause is a policy line, not foreseeability",
+  "kind": "assertion", "scope": "doctrine:negligence/proximate-cause",
+  "source_kind": "imported", "authority": 0.6, "conviction": 0.8, "importance": 0.6 }
+{ "action": "contradict", "id_a": "<majority-id>", "id_b": "<dissent-id>",
+  "rationale": "competing tests for proximate cause" }
+// recall(scope="doctrine:negligence/proximate-cause", contradictions="surface") shows both, flagged.
+```
+
+### Geopolitical research (US–China trade war, 2024–25)
+
+**1 — Differential trust on one event.** The same impact claim from an institution, a state ministry, and an unverified lead must not rank equally. Set `authority`/`conviction`/`importance` to the source, not the topic.
+
+```jsonc
+{ "action": "remember", "content": "IMF: 2025 tariff escalation trims global growth ~0.5pp",
+  "kind": "observation", "scope": "geo:us-china/trade-war/impact",
+  "source_kind": "imported", "authority": 0.85, "importance": 0.8 }
+{ "action": "remember", "content": "MOFCOM: US tariffs will 'inevitably fail', minimal impact on China",
+  "kind": "assertion", "scope": "geo:us-china/trade-war/impact",
+  "source_kind": "imported", "authority": 0.5, "conviction": 0.9, "importance": 0.7 }
+{ "action": "remember", "content": "rumor: a major exporter is rerouting via Vietnam to dodge tariffs",
+  "kind": "hypothesis", "scope": "geo:us-china/trade-war/impact",
+  "source_kind": "agent_inferred", "authority": 0.2, "importance": 0.85 }
+// Briefing: recall(weights={authority:0.8, importance:0.2}). The rumor stays low —
+// but the maintenance sweep flags it on the attention queue as worth checking.
+```
+
+**2 — A fact that changes over time (supersession).** A tariff rate is restated after negotiations; keep the old one for "as-of" analysis.
+
+```jsonc
+{ "action": "remember", "content": "US tariff on Chinese imports raised to 145% (Apr 2025)",
+  "kind": "observation", "scope": "geo:us-china/trade-war/tariffs",
+  "source_kind": "imported", "authority": 0.9, "importance": 0.95 }
+{ "action": "remember", "content": "Geneva talks: US tariff cut to 30% for a 90-day pause (May 2025)",
+  "kind": "observation", "scope": "geo:us-china/trade-war/tariffs",
+  "source_kind": "imported", "parents": ["<apr-rate-id>"], "authority": 0.9, "importance": 0.95 }
+{ "action": "supersede", "winner_id": "<may-rate-id>", "loser_id": "<apr-rate-id>",
+  "reason": "Geneva 90-day tariff reduction" }
+// "current tariff" → 30%; "rate as of April" → still finds 145%.
+```
+
+**3 — Competing analog frames (hypotheses + contradiction + provenance).** Strategic reads are conditional; hold the rival frames simultaneously, each anchored to its evidence.
+
+```jsonc
+{ "action": "remember", "content": "analog: 2025 rhymes with Smoot-Hawley 1930 — escalating retaliation, contraction risk",
+  "kind": "hypothesis", "scope": "geo:us-china/trade-war/frame",
+  "source_kind": "agent_inferred", "parents": ["<apr-rate-id>", "<imf-impact-id>"],
+  "authority": 0.5, "conviction": 0.6, "importance": 0.85 }
+{ "action": "remember", "content": "analog: closer to US–Japan 1980s — managed friction, negotiated settlement, no systemic break",
+  "kind": "hypothesis", "scope": "geo:us-china/trade-war/frame",
+  "source_kind": "agent_inferred", "parents": ["<may-rate-id>"],
+  "authority": 0.5, "conviction": 0.55, "importance": 0.85 }
+{ "action": "contradict", "id_a": "<smoot-id>", "id_b": "<usjapan-id>",
+  "rationale": "rupture vs managed-friction framing" }
+// As the Geneva pause holds, the US–Japan frame gains weight — re-score it deliberately
+// (remember the stronger read + supersede), never silently delete the rival frame.
+```
+
 ## Reacting to the maintenance block
 
 Between turns, MemEX runs a cheap, read-only sweep and may inject a **`## Memory maintenance (MemEX)`** block into your context. It is a to-do list — act on it:
