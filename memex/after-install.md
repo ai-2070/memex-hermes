@@ -1,6 +1,6 @@
 # MemEX installed ✓
 
-You've installed **memex-hermes**, an epistemic-memory provider — a typed, scored,
+You've installed **hermes-memex**, an epistemic-memory provider — a typed, scored,
 provenance-tracked belief graph (local, no API key).
 
 ## Finish setup

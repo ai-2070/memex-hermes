@@ -1,4 +1,4 @@
-# memex-hermes
+# hermes-memex
 
 **An epistemic-memory provider for [Hermes Agent](https://github.com/nousresearch/hermes).** Gives the agent a typed, scored, provenance-tracked **belief graph** instead of flat notes — powered by [`memex-python`](https://pypi.org/project/memex-python/) (a faithful port of [`@ai2070/memex`](https://www.npmjs.com/package/@ai2070/memex)).
 
@@ -10,7 +10,7 @@ Every belief the agent stores records *who said it, why it believes it, what it 
 
 ## Why
 
-Flat memory stores text and answers *"what did I write about X?"*. That breaks down the moment the question is **epistemic**: *what should I believe about X*, given rumors, retractions, corrections, and contradictions? memex-hermes adds the structure that question needs:
+Flat memory stores text and answers *"what did I write about X?"*. That breaks down the moment the question is **epistemic**: *what should I believe about X*, given rumors, retractions, corrections, and contradictions? hermes-memex adds the structure that question needs:
 
 - **Three orthogonal 0..1 scores** per belief — `authority` (system trust), `conviction` (author confidence), `importance` (salience now). Recall ranks by a weighted blend, so *"trusted but stale"* and *"unverified but urgent"* are distinct, retrievable states.
 - **Contradictions are data.** Conflicting beliefs are linked, not overwritten; recall can **surface** both sides (flagged) or **filter** to the stronger one.
@@ -24,7 +24,7 @@ Flat memory stores text and answers *"what did I write about X?"*. That breaks d
 Requires Hermes Agent and `git`. The plugin lives in this repo's [`memex/`](memex/) directory, so the install identifier includes that subdirectory:
 
 ```bash
-hermes plugins install ai-2070/memex-hermes/memex
+hermes plugins install ai-2070/hermes-memex/memex
 hermes memory setup        # select "memex" (installs memex-python, sets the provider)
 ```
 
@@ -42,8 +42,8 @@ hermes config set memory.provider memex
 Copy the `memex/` plugin directory into your Hermes plugins directory and install the dependency:
 
 ```bash
-git clone https://github.com/ai-2070/memex-hermes /tmp/memex-hermes
-cp -r /tmp/memex-hermes/memex "$HERMES_HOME/plugins/memex"
+git clone https://github.com/ai-2070/hermes-memex /tmp/hermes-memex
+cp -r /tmp/hermes-memex/memex "$HERMES_HOME/plugins/memex"
 pip install memex-python
 hermes config set memory.provider memex
 ```
@@ -111,7 +111,7 @@ The plugin gives the agent the *tools*; the **[`memex` skill](skill/SKILL.md)** 
 Install it alongside the plugin:
 
 ```bash
-hermes skills install ai-2070/memex-hermes/skill
+hermes skills install ai-2070/hermes-memex/skill
 ```
 
 (or copy `skill/` into your Hermes skills directory). Highly recommended — without the usage guidance, models tend to default every score to ~0.7 and overwrite instead of supersede, which defeats the point of an epistemic store.
@@ -130,7 +130,7 @@ hermes memex export    # dump the graph JSON
 
 ## How it works
 
-memex-hermes implements Hermes's `MemoryProvider` ABC and stores everything in a single MemEX `GraphState`, serialized to JSON (byte-compatible with the TypeScript `@ai2070/memex`, so the graph is portable across implementations). Writes are atomic (temp file + rename). The graph lives under `$HERMES_HOME`, so `hermes backup` captures it automatically.
+hermes-memex implements Hermes's `MemoryProvider` ABC and stores everything in a single MemEX `GraphState`, serialized to JSON (byte-compatible with the TypeScript `@ai2070/memex`, so the graph is portable across implementations). Writes are atomic (temp file + rename). The graph lives under `$HERMES_HOME`, so `hermes backup` captures it automatically.
 
 - `prefetch` runs a decayed, contradiction-aware recall each turn and injects the top beliefs.
 - `system_prompt_block` teaches the model the three-score model and when to record/recall.
@@ -154,7 +154,7 @@ $HERMES_HOME/
 ## Repository layout
 
 ```
-memex-hermes/
+hermes-memex/
 ├── memex/                # the plugin (installed to $HERMES_HOME/plugins/memex/)
 │   ├── __init__.py       # MemexMemoryProvider + register()
 │   ├── store.py          # MemEX-backed storage/query backend
